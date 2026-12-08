@@ -1,0 +1,251 @@
+// Grand Soccer — UI: screens, HUD, input, tournament bracket, shootout board.
+// Owns the DOM; the app (main.js) owns match and tournament state.
+
+import { TEAMS } from './data.js';
+
+const $ = (id) => document.getElementById(id);
+const SCREENS = ['menu', 'teams', 'lineup', 'pause', 'halftime', 'result', 'shootout', 'tournament', 'trophy'];
+
+export function createUI(app) {
+  const keys = new Set();
+  let aim = 'center';
+  let bannerTimer = null;
+  let toastTimer = null;
+  let pickedHome = null;
+  let pickedAway = null;
+
+  function showScreen(name) {
+    for (const s of SCREENS) $(`screen-${s}`).classList.toggle('hidden', s !== name);
+    $('hud').classList.toggle('hidden', !(name === null || name === 'pause'));
+    if (name === null) $('hud').classList.remove('hidden');
+  }
+
+  function showBanner(big, sub, ms = 2600) {
+    $('banner-big').textContent = big;
+    $('banner-sub').textContent = sub || '';
+    $('banner').classList.remove('hidden');
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => $('banner').classList.add('hidden'), ms);
+  }
+
+  function showToast(text, ms = 2200) {
+    $('toast').textContent = text;
+    $('toast').classList.remove('hidden');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.add('hidden'), ms);
+  }
+
+  function updateHUD(match) {
+    if (!match) return;
+    const cfg = match.config;
+    $('hud-home-name').textContent = cfg.home.short;
+    $('hud-away-name').textContent = cfg.away.short;
+    $('hud-home-kit').style.background = cfg.home.primary;
+    $('hud-away-kit').style.background = cfg.away.primary;
+    $('hud-score').textContent = `${match.score[0]} – ${match.score[1]}`;
+    $('hud-clock').textContent = match.clockText();
+    $('hud-half').textContent = match.halfLabel();
+    $('hud-stadium').textContent = cfg.stadiumName || '';
+    $('hud-weather').textContent = cfg.weatherLabel || '';
+    $('hud-seed').textContent = `Seed ${cfg.seed}`;
+    $('hud-scorers').textContent = match.scorers
+      .map((s) => `${s.minute}' ${s.player} (${s.team === 0 ? cfg.home.short : cfg.away.short})`).join('   ');
+    const total = match.stats[0].possession + match.stats[1].possession || 1;
+    const hp = Math.round((match.stats[0].possession / total) * 100);
+    $('hud-poss-bar').style.width = `${hp}%`;
+    $('hud-poss-home').textContent = `${hp}%`;
+    $('hud-poss-away').textContent = `${100 - hp}%`;
+  }
+
+  function statsRows(result) {
+    const rows = [
+      ['Possession', `${result.stats[0].possession}%`, `${result.stats[1].possession}%`],
+      ['Shots', result.stats[0].shots, result.stats[1].shots],
+      ['Shots on target', result.stats[0].onTarget, result.stats[1].onTarget],
+      ['Corners', result.stats[0].corners, result.stats[1].corners],
+      ['Fouls', result.stats[0].fouls, result.stats[1].fouls],
+      ['Passes', result.stats[0].passes, result.stats[1].passes],
+      ['Tackles', result.stats[0].tackles, result.stats[1].tackles],
+    ];
+    return rows.map(([label, h, a]) =>
+      `<div class="st-row"><span class="st-val">${h}</span><span class="st-mid">${label}</span><span class="st-val">${a}</span></div>`).join('');
+  }
+
+  function renderTeamGrid(mode) {
+    pickedHome = null; pickedAway = null;
+    $('teams-title').textContent = mode === 'quick' ? 'Pick your club' : mode === 'shootout' ? 'Pick your club for the shootout' : 'Pick your club for the Grand Cup';
+    $('teams-sub').textContent = mode === 'quick'
+      ? 'First pick: your team. Second pick: your opponent.'
+      : 'Pick your club — the draw handles the rest.';
+    const grid = $('team-grid');
+    grid.innerHTML = '';
+    for (const t of TEAMS) {
+      const card = document.createElement('button');
+      card.className = 'team-card';
+      card.type = 'button';
+      card.innerHTML = `<div class="tc-top"><span class="tc-kit" style="background:${t.primary}"></span><span class="tc-name">${t.name}</span></div>
+        <div class="tc-rating">★ ${t.rating} &middot; ${t.short}</div><div class="tc-blurb">${t.blurb}</div>`;
+      card.addEventListener('click', () => {
+        app.audio.unlock();
+        if (mode === 'quick') {
+          if (!pickedHome) { pickedHome = t; card.classList.add('picked-home'); $('teams-sub').textContent = `Your club: ${t.name}. Now pick your opponent.`; }
+          else if (!pickedAway && t !== pickedHome) {
+            pickedAway = t; card.classList.add('picked-away');
+            app.onTeamsPicked(pickedHome, pickedAway);
+          }
+        } else {
+          pickedHome = t;
+          app.onTeamsPicked(pickedHome, null);
+        }
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function renderLineup(home, away, formation) {
+    $('lineup-sub').textContent = `${home.name} vs ${away.name} — pick a shape, check the XI, then kick off.`;
+    document.querySelectorAll('.formation-btn').forEach((b) => {
+      b.classList.toggle('selected', b.dataset.formation === formation);
+    });
+    // Names are generated by the match; show them once the app hands the XI over.
+  }
+
+  function renderLineupList(players) {
+    $('lineup-list').innerHTML = players.map((p) =>
+      `<div class="ll-row"><span class="ll-num">${p.num}</span><span class="ll-role">${p.role}</span><span class="ll-name">${p.name}</span><span class="ll-role">${p.skill}</span></div>`).join('');
+  }
+
+  function renderResult(result, opts = {}) {
+    const { tournament, hasNext } = opts;
+    const [h, a] = result.score;
+    $('result-title').textContent = result.shootout ? 'Full-time — decided on penalties' : 'Full-time';
+    $('result-score').textContent = `${result.home} ${h} – ${a} ${result.away}`;
+    const m = result.motm;
+    $('result-motm').textContent = `★ Man of the match: ${m.name} (${m.teamName}) — ${m.detail}`;
+    $('result-stats').innerHTML = statsRows(result);
+    $('result-scorers').innerHTML = result.scorers.length
+      ? result.scorers.map((s) => `${s.minute}' ${s.player} (${s.team === 0 ? result.homeShort : result.awayShort})`).join('<br>')
+      : 'No goals — a goalless draw.';
+    $('btn-next-round').classList.toggle('hidden', !hasNext);
+    $('btn-rematch').textContent = tournament ? 'Replay this tie' : 'Rematch';
+    showScreen('result');
+  }
+
+  function renderHalftime(match) {
+    $('halftime-score').textContent = `${match.config.home.name} ${match.score[0]} – ${match.score[1]} ${match.config.away.name}`;
+    const total = match.stats[0].possession + match.stats[1].possession || 1;
+    const hp = Math.round((match.stats[0].possession / total) * 100);
+    $('halftime-stats').innerHTML = `
+      <div class="st-row"><span class="st-val">${match.stats[0].shots}</span><span class="st-mid">Shots</span><span class="st-val">${match.stats[1].shots}</span></div>
+      <div class="st-row"><span class="st-val">${hp}%</span><span class="st-mid">Possession</span><span class="st-val">${100 - hp}%</span></div>
+      <div class="st-row"><span class="st-val">${match.stats[0].corners}</span><span class="st-mid">Corners</span><span class="st-val">${match.stats[1].corners}</span></div>
+      <div class="st-row"><span class="st-val">${match.stats[0].fouls}</span><span class="st-mid">Fouls</span><span class="st-val">${match.stats[1].fouls}</span></div>`;
+    showScreen('halftime');
+  }
+
+  function renderShootout(match, prompt) {
+    const so = match.shootout;
+    $('shootout-score').textContent = `${match.config.home.name} ${match.score[0]} – ${match.score[1]} ${match.config.away.name}  ·  Round ${Math.min(so.round, 5)}${so.round > 5 ? ' · sudden death' : ''}`;
+    const dot = (v) => `<span class="so-dot ${v === 'goal' ? 'goal' : v === 'miss' ? 'miss' : ''}">${v === 'goal' ? '✓' : v === 'miss' ? '✗' : ''}</span>`;
+    const row = (team, kicks) => `<div class="so-row"><span class="so-team">${team.short}</span>${kicks.map(dot).join('')}</div>`;
+    $('shootout-board').innerHTML = row(match.config.home, so.h) + row(match.config.away, so.a);
+    $('shootout-prompt').textContent = prompt;
+    document.querySelectorAll('.aim-btn').forEach((b) => b.classList.toggle('selected', b.dataset.aim === aim));
+    showScreen('shootout');
+  }
+
+  function renderBracket(t) {
+    const tieHtml = (tie) => {
+      if (!tie) return '<div class="br-tie"><div class="br-line">—</div><div class="br-line">—</div></div>';
+      const line = (team, score, won) => {
+        if (!team) return '<div class="br-line">TBD</div>';
+        const cls = `${won ? 'winner' : ''} ${team.id === t.userTeam.id ? 'you' : ''}`;
+        return `<div class="br-line ${cls}"><span>${team.name}</span><span>${score === null || score === undefined ? '' : score}</span></div>`;
+      };
+      const winner = tie.winner;
+      return `<div class="br-tie ${tie.played ? 'played' : ''}">
+        ${line(tie.home, tie.homeScore, winner === tie.home)}
+        ${line(tie.away, tie.awayScore, winner === tie.away)}</div>`;
+    };
+    const roundHtml = (label, ties) => `<div class="br-round"><h3>${label}</h3>${ties.map(tieHtml).join('')}</div>`;
+    $('bracket').innerHTML =
+      roundHtml('Quarter-final', t.qf) + roundHtml('Semi-final', t.sf) + roundHtml('Final', t.f);
+    $('btn-play-round').textContent = t.over ? 'See the trophy' : 'Play next match';
+    showScreen('tournament');
+  }
+
+  function renderTrophy(t, result) {
+    $('trophy-sub').textContent = `${t.userTeam.name} win the Grand Cup — ${result.score[0]}–${result.score[1]} in the final against ${t.f[0].away.name === t.userTeam.name ? t.f[0].home.name : t.f[0].away.name}.`;
+    $('trophy-stats').innerHTML = statsRows(result);
+    showScreen('trophy');
+  }
+
+  // ---- input ---------------------------------------------------------------
+  function moveInput() {
+    let mx = 0, my = 0;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
+    return { mx, my, sprint: keys.has('ShiftLeft') || keys.has('ShiftRight') };
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    keys.add(e.code);
+    if (e.code === 'Space') app.onSpace();
+    if (e.code === 'KeyX') app.onPass();
+    if (e.code === 'KeyC') app.onTackle();
+    if (e.code === 'Tab') app.onSwitch();
+    if (e.code === 'Escape') app.onPause();
+    if (e.code === 'ArrowLeft') { aim = 'left'; app.onAim(aim); }
+    if (e.code === 'ArrowRight') { aim = 'right'; app.onAim(aim); }
+    if (e.code === 'ArrowDown') { aim = 'center'; app.onAim(aim); }
+    if (e.code === 'KeyM') app.onMute();
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+
+  // Menu buttons.
+  $('btn-quick').addEventListener('click', () => { app.audio.unlock(); app.onMode('quick'); });
+  $('btn-shootout').addEventListener('click', () => { app.audio.unlock(); app.onMode('shootout'); });
+  $('btn-tournament').addEventListener('click', () => { app.audio.unlock(); app.onMode('tournament'); });
+  $('btn-teams-back').addEventListener('click', () => app.onBackToMenu());
+  $('btn-teams-random').addEventListener('click', () => app.onRandomTeams());
+  $('btn-lineup-back').addEventListener('click', () => app.onBackToTeams());
+  $('btn-kickoff').addEventListener('click', () => { app.audio.unlock(); app.onKickoff(); });
+  $('btn-resume').addEventListener('click', () => app.onResume());
+  $('btn-sim-rest').addEventListener('click', () => app.onSimRest());
+  $('btn-quit').addEventListener('click', () => app.onQuitToMenu());
+  $('btn-second-half').addEventListener('click', () => app.onSecondHalf());
+  $('btn-rematch').addEventListener('click', () => app.onRematch());
+  $('btn-next-round').addEventListener('click', () => app.onNextRound());
+  $('btn-result-menu').addEventListener('click', () => app.onQuitToMenu());
+  $('btn-shootout-quit').addEventListener('click', () => app.onQuitToMenu());
+  $('btn-bracket-back').addEventListener('click', () => app.onBackToMenu());
+  $('btn-play-round').addEventListener('click', () => app.onPlayRound());
+  $('btn-trophy-menu').addEventListener('click', () => app.onQuitToMenu());
+  $('btn-sound').addEventListener('click', () => app.onMute());
+  document.querySelectorAll('.formation-btn').forEach((b) =>
+    b.addEventListener('click', () => app.onFormation(b.dataset.formation)));
+  document.querySelectorAll('.aim-btn').forEach((b) =>
+    b.addEventListener('click', () => { aim = b.dataset.aim; app.onAim(aim); app.onSpace(); }));
+
+  return {
+    showScreen, showBanner, showToast, updateHUD,
+    renderTeamGrid, renderLineup, renderLineupList, renderResult, renderHalftime,
+    renderShootout, renderBracket, renderTrophy, moveInput,
+    getAim: () => aim,
+    settings() {
+      return {
+        difficulty: $('set-difficulty').value,
+        lengthSec: Number($('set-length').value),
+        weather: $('set-weather').value,
+        stadium: Number($('set-stadium').value),
+        seed: Math.max(1, Number($('set-seed').value) || 7),
+      };
+    },
+    setSoundLabel(on) { $('btn-sound').textContent = on ? 'Sound: ON' : 'Sound: OFF'; },
+  };
+}
