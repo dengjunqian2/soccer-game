@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grand Soccer — a complete football match in your browser</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="pitch" width="1280" height="800"></canvas>
+
+    <div id="hud" class="hidden">
+      <div class="hud-score">
+        <span id="hud-home-name" class="hud-team">HOME</span>
+        <span id="hud-home-kit" class="kit-dot"></span>
+        <span id="hud-score" class="hud-score-num">0 – 0</span>
+        <span id="hud-away-kit" class="kit-dot"></span>
+        <span id="hud-away-name" class="hud-team">AWAY</span>
+      </div>
+      <div class="hud-clock"><span id="hud-clock">90:00</span><span id="hud-half">1st Half</span></div>
+      <div class="hud-sub"><span id="hud-stadium">Grand Arena</span><span id="hud-weather">Clear</span><span id="hud-seed">Seed 7</span></div>
+      <div id="hud-scorers" class="hud-scorers"></div>
+      <div id="hud-poss" class="hud-poss"><span id="hud-poss-bar"></span></div>
+      <div id="hud-poss-label" class="hud-poss-label"><span id="hud-poss-home">50%</span><span>Possession</span><span id="hud-poss-away">50%</span></div>
+    </div>
+
+    <div id="banner" class="hidden"><div id="banner-big">GOAL!</div><div id="banner-sub"></div></div>
+    <div id="toast" class="hidden"></div>
+
+    <!-- ============ MAIN MENU ============ -->
+    <div id="screen-menu" class="screen">
+      <div class="title-block">
+        <div class="title-kicker">MAKE.FUN BOUNTY &middot; BEST SOCCER GAME</div>
+        <h1 class="title">GRAND<br>SOCCER</h1>
+        <p class="tagline">Sixteen clubs. Three competitions. One trophy.<br>Full 11-a-side football, right in your browser.</p>
+      </div>
+      <div class="menu-modes">
+        <button class="mode-card" id="btn-quick">
+          <span class="mode-emoji">&#9917;</span><span class="mode-name">Quick Match</span>
+          <span class="mode-desc">One match, 90 minutes, winner takes the night.</span>
+        </button>
+        <button class="mode-card" id="btn-shootout">
+          <span class="mode-emoji">&#127919;</span><span class="mode-name">Penalty Shootout</span>
+          <span class="mode-desc">Five kicks each. Nerves of steel required.</span>
+        </button>
+        <button class="mode-card" id="btn-tournament">
+          <span class="mode-emoji">&#127942;</span><span class="mode-name">Tournament</span>
+          <span class="mode-desc">Quarter-final to final. Lift the Grand Cup.</span>
+        </button>
+      </div>
+      <div class="menu-settings">
+        <label>Difficulty
+          <select id="set-difficulty">
+            <option value="amateur">Amateur</option>
+            <option value="pro" selected>Pro</option>
+            <option value="world">World Class</option>
+          </select>
+        </label>
+        <label>Match length
+          <select id="set-length">
+            <option value="120">Short &middot; 2 min</option>
+            <option value="240" selected>Standard &middot; 4 min</option>
+            <option value="360">Long &middot; 6 min</option>
+          </select>
+        </label>
+        <label>Weather
+          <select id="set-weather">
+            <option value="clear" selected>Clear day</option>
+            <option value="rain">Rain</option>
+            <option value="night">Night &middot; floodlights</option>
+          </select>
+        </label>
+        <label>Stadium
+          <select id="set-stadium">
+            <option value="0">Grand Arena &middot; 65,000</option>
+            <option value="1">Riverside Bowl &middot; 48,000</option>
+            <option value="2">Northern Dome &middot; 52,000</option>
+            <option value="3">Coastal Park &middot; 31,000</option>
+            <option value="4">Mountain View &middot; 27,000</option>
+            <option value="5">Old Falcon Nest &middot; 22,000</option>
+          </select>
+        </label>
+        <label>Seed <input id="set-seed" type="number" value="7" min="1" max="999999"></label>
+        <button id="btn-sound" class="mini-btn" type="button">Sound: ON</button>
+      </div>
+      <div class="menu-foot">WASD / arrows move &middot; Shift sprint &middot; Space shoot &middot; X pass &middot; C tackle &middot; Tab switch player &middot; Esc pause</div>
+    </div>
+
+    <!-- ============ TEAM SELECT ============ -->
+    <div id="screen-teams" class="screen hidden">
+      <h2 id="teams-title">Pick your club</h2>
+      <p class="screen-sub" id="teams-sub">First pick: your team. Second pick: your opponent.</p>
+      <div id="team-grid" class="team-grid"></div>
+      <div class="row"><button id="btn-teams-back" class="btn ghost">Back</button><button id="btn-teams-random" class="btn ghost">Random both</button></div>
+    </div>
+
+    <!-- ============ LINEUP ============ -->
+    <div id="screen-lineup" class="screen hidden">
+      <h2>Lineup &amp; formation</h2>
+      <p class="screen-sub" id="lineup-sub"></p>
+      <div class="lineup-wrap">
+        <div class="lineup-formations">
+          <button class="formation-btn" data-formation="4-4-2">4-4-2</button>
+          <button class="formation-btn" data-formation="4-3-3">4-3-3</button>
+          <button class="formation-btn" data-formation="3-5-2">3-5-2</button>
+          <button class="formation-btn" data-formation="5-3-2">5-3-2</button>
+        </div>
+        <div id="lineup-list" class="lineup-list"></div>
+      </div>
+      <div class="row"><button id="btn-lineup-back" class="btn ghost">Back</button><button id="btn-kickoff" class="btn primary">Kick off!</button></div>
+    </div>
+
+    <!-- ============ PAUSE ============ -->
+    <div id="screen-pause" class="screen hidden">
+      <h2>Paused</h2>
+      <p class="screen-sub" id="pause-sub"></p>
+      <div class="row col">
+        <button id="btn-resume" class="btn primary">Resume</button>
+        <button id="btn-sim-rest" class="btn">Simulate to full-time</button>
+        <button id="btn-quit" class="btn ghost">Quit to menu</button>
+      </div>
+    </div>
+
+    <!-- ============ HALF TIME ============ -->
+    <div id="screen-halftime" class="screen hidden">
+      <h2>Half-time</h2>
+      <p class="screen-sub" id="halftime-score"></p>
+      <div id="halftime-stats" class="stats-table"></div>
+      <div class="row"><button id="btn-second-half" class="btn primary">Start second half</button></div>
+    </div>
+
+    <!-- ============ RESULT ============ -->
+    <div id="screen-result" class="screen hidden">
+      <h2 id="result-title">Full-time</h2>
+      <p class="screen-sub" id="result-score"></p>
+      <div id="result-motm" class="motm"></div>
+      <div id="result-stats" class="stats-table"></div>
+      <div id="result-scorers" class="scorers-list"></div>
+      <div class="row">
+        <button id="btn-rematch" class="btn primary">Rematch</button>
+        <button id="btn-next-round" class="btn primary hidden">Next round</button>
+        <button id="btn-result-menu" class="btn ghost">Main menu</button>
+      </div>
+    </div>
+
+    <!-- ============ SHOOTOUT ============ -->
+    <div id="screen-shootout" class="screen hidden">
+      <h2>Penalty Shootout</h2>
+      <p class="screen-sub" id="shootout-score"></p>
+      <div id="shootout-board" class="shootout-board"></div>
+      <p class="screen-sub" id="shootout-prompt"></p>
+      <div class="shootout-aim">
+        <button class="aim-btn" data-aim="left">&#8592; Left</button>
+        <button class="aim-btn" data-aim="center">Centre</button>
+        <button class="aim-btn" data-aim="right">Right &#8594;</button>
+      </div>
+      <p class="screen-sub small">Aim with the buttons or arrow keys, then press Space to shoot. The keeper dives on instinct.</p>
+      <div class="row"><button id="btn-shootout-quit" class="btn ghost">Quit to menu</button></div>
+    </div>
+
+    <!-- ============ TOURNAMENT ============ -->
+    <div id="screen-tournament" class="screen hidden">
+      <h2>The Grand Cup</h2>
+      <p class="screen-sub">Quarter-final &rarr; semi-final &rarr; final. Win three ties, lift the cup.</p>
+      <div id="bracket" class="bracket"></div>
+      <div class="row"><button id="btn-bracket-back" class="btn ghost">Back</button><button id="btn-play-round" class="btn primary">Play next match</button></div>
+    </div>
+
+    <!-- ============ TROPHY ============ -->
+    <div id="screen-trophy" class="screen hidden">
+      <div class="trophy-emoji">&#127942;</div>
+      <h2>CHAMPIONS!</h2>
+      <p class="screen-sub" id="trophy-sub"></p>
+      <div id="trophy-stats" class="stats-table"></div>
+      <div class="row"><button id="btn-trophy-menu" class="btn primary">Main menu</button></div>
+    </div>
+
+    <div id="sim-result" class="hidden"></div>
+    <div id="debug" class="hidden"></div>
+  </div>
+  <div id="helpbar">Move <b>WASD / Arrows</b> &middot; Sprint <b>Shift</b> &middot; Shoot <b>Space</b> &middot; Pass <b>X</b> &middot; Tackle <b>C</b> &middot; Switch <b>Tab</b> &middot; Pause <b>Esc</b> &middot; Click the pitch to send your player there</div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
